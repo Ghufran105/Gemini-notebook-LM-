@@ -8,7 +8,7 @@ import streamlit as st
 import audio
 import studio
 from llm import LLM, MODELS
-from sources import Source, from_text, from_upload, from_url
+from sources import Source, from_text, from_url, ingest_many
 
 st.set_page_config(page_title="Notebook Clone", page_icon="📓", layout="wide")
 
@@ -74,37 +74,46 @@ with st.sidebar:
     st.caption("🟢 AI mode: Groq" if llm.available else "🟡 Offline mode (no API key): basic extractive answers")
 
     st.subheader("Sources")
+    for _kind, _msg in ss.pop("flash", []):
+        (st.success if _kind == "ok" else st.error)(_msg)
     t_up, t_link, t_paste = st.tabs(["Upload", "Link", "Paste"])
     with t_up:
-        files = st.file_uploader("PDF, DOCX, TXT, MD, CSV, HTML", accept_multiple_files=True,
+        files = st.file_uploader("Drop files here. They are added automatically.",
+                                 accept_multiple_files=True,
                                  type=["pdf", "docx", "txt", "md", "csv", "html", "htm", "json"],
                                  key=f"up_{ss.up_key}")
-        if st.button("Add files", disabled=not files, key="add_files"):
-            for f in files:
-                try:
-                    ss.sources.append(from_upload(f.name, f.getvalue()))
-                except Exception as e:
-                    st.error(f"{f.name}: {e}")
-            ss.up_key += 1
+        if files:
+            with st.spinner("Reading files..."):
+                new, errs = ingest_many([(f.name, f.getvalue()) for f in files])
+            ss.sources.extend(new)
             ss.guides = {}
+            ss.flash = ([("ok", f"Added {len(new)} file(s)")] if new else []) + [("err", e) for e in errs]
+            ss.up_key += 1
             st.rerun()
     with t_link:
-        url = st.text_input("Website or YouTube URL", key="url_in")
-        if st.button("Add link", key="add_link"):
+        with st.form("link_form", clear_on_submit=True):
+            url = st.text_input("Website or YouTube URL", key="url_in", placeholder="https://...")
+            go_link = st.form_submit_button("➕ Add link (or press Enter)", key="add_link")
+        if go_link:
             try:
                 with st.spinner("Fetching..."):
-                    ss.sources.append(from_url(url))
+                    src = from_url(url)
+                ss.sources.append(src)
                 ss.guides = {}
+                ss.flash = [("ok", f"Added: {src.title}")]
                 st.rerun()
             except Exception as e:
                 st.error(str(e))
     with t_paste:
-        pt = st.text_input("Title", key="paste_title")
-        px = st.text_area("Paste text", height=140, key="paste_text")
-        if st.button("Add text", key="add_text"):
+        with st.form("paste_form", clear_on_submit=True):
+            pt = st.text_input("Title (optional)", key="paste_title")
+            px = st.text_area("Paste text", height=140, key="paste_text")
+            go_text = st.form_submit_button("➕ Add text", key="add_text")
+        if go_text:
             try:
                 ss.sources.append(from_text(pt, px))
                 ss.guides = {}
+                ss.flash = [("ok", "Text added")]
                 st.rerun()
             except Exception as e:
                 st.error(str(e))
@@ -175,9 +184,11 @@ with tab_chat:
                 st.button("📌 Save to notes", key=f"savechat_{i}", on_click=add_note,
                           args=(m["content"], "Saved answer"))
 
-    q = st.chat_input("Ask about your sources...", key="chat_in", disabled=not enabled)
+    q = st.chat_input("Ask about your sources... (press Enter)", key="chat_in")
     q = q or ss.pop("pending_q", None)
-    if q and enabled:
+    if q and not enabled:
+        st.warning("Add a source in the sidebar first, and make sure it is ticked.")
+    elif q:
         ss.chat.append({"role": "user", "content": q})
         with st.spinner("Thinking..."):
             r = studio.chat_answer(llm, ss.sources, q, ss.chat[:-1])
