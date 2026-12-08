@@ -201,3 +201,29 @@ def test_ingest_many_mixed():
     from sources import ingest_many
     ok, errs = ingest_many([("a.txt", TEXT.encode()), ("b.pptx", b"x"), ("c.txt", b"hi"), ("d.md", TEXT.encode())])
     assert [x.title for x in ok] == ["a.txt", "d.md"] and len(errs) == 2
+
+
+def _pdf(pages_fn, n):
+    from reportlab.pdfgen import canvas
+    b = io.BytesIO(); c = canvas.Canvas(b)
+    for i in range(n):
+        pages_fn(c, i); c.showPage()
+    c.save(); return b.getvalue()
+
+
+def test_pdf_watermark_removed_body_kept():
+    def page(c, i):
+        c.drawString(40, 20, "www.besturdubooks.net " * 4)
+        c.drawString(40, 700, f"Chapter {i}: Akbar expanded the empire and introduced reforms across many provinces in year {1556+i}.")
+        c.drawString(40, 680, "Trade and architecture flourished under strong rulers for several centuries afterwards.")
+        c.drawString(40, 660, "The administration collected revenue using a carefully designed system of ranks and land grants.")
+    s = from_upload("book.pdf", _pdf(page, 6))
+    assert "besturdubooks" not in s.text and "Akbar" in s.text
+
+
+def test_pdf_watermark_only_gives_clear_error():
+    def page(c, i):
+        c.drawString(40, 20, "www.besturdubooks.net " * 6)
+        c.rect(50, 100, 400, 500)  # pretend scanned image
+    with pytest.raises(ValueError, match="almost no readable text"):
+        from_upload("scan.pdf", _pdf(page, 8))
