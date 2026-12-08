@@ -58,6 +58,50 @@ def _need_text(text: str, what: str) -> str:
     return text
 
 
+_URL = re.compile(r"(?:https?://|www\.)[^\s]+", re.I)
+
+
+def _strip_boilerplate(pages):
+    """Remove watermarks, headers and footers that repeat across many pages."""
+    from collections import Counter
+
+    n = len(pages)
+    if n < 3:
+        return pages
+    need = max(3, int(0.3 * n))
+    line_pages = Counter()
+    for pg in pages:
+        for ln in {l.strip() for l in pg.splitlines() if l.strip()}:
+            line_pages[ln] += 1
+    bad_lines = {ln for ln, c in line_pages.items() if c >= need and len(ln) < 120}
+    url_count = Counter(u.lower().rstrip(".,;)") for pg in pages for u in _URL.findall(pg))
+    bad_urls = [u for u, c in url_count.items() if c >= need]
+    out = []
+    for pg in pages:
+        t = "\n".join(l for l in pg.splitlines() if l.strip() not in bad_lines)
+        for u in bad_urls:
+            t = re.sub(re.escape(u), " ", t, flags=re.I)
+        out.append(t)
+    return out
+
+
+def _check_pdf_quality(pages):
+    n = len(pages)
+    text = " ".join(pages)
+    words = len(text.split())
+    if n >= 3 and words < 15 * n:
+        raise ValueError(
+            f"This PDF has almost no readable text ({words} words in {n} pages after removing "
+            "repeated watermarks). It is probably scanned pages (images). OCR is not supported yet."
+        )
+    nonspace = [c for c in text if not c.isspace()]
+    if len(nonspace) > 200 and sum(c.isalpha() for c in nonspace) / len(nonspace) < 0.5:
+        raise ValueError(
+            "The text in this PDF looks garbled (often old Urdu/Arabic fonts that do not "
+            "copy as real text). Try another copy of the book, or a DOCX/TXT version."
+        )
+
+
 def read_pdf(data: bytes) -> str:
     from pypdf import PdfReader
 
@@ -73,6 +117,8 @@ def read_pdf(data: bytes) -> str:
             pages.append(p.extract_text() or "")
         except Exception:
             pages.append("")
+    pages = _strip_boilerplate(pages)
+    _check_pdf_quality(pages)
     return "\n\n".join(pages)
 
 
