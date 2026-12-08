@@ -195,3 +195,9 @@ def test_parse_json_variants():
 def test_context_sampling_limit():
     big = [from_text("Big", "word " * 100000)]
     assert len(studio.build_context(big, 8000)) < 9500
+
+
+def test_ingest_many_mixed():
+    from sources import ingest_many
+    ok, errs = ingest_many([("a.txt", TEXT.encode()), ("b.pptx", b"x"), ("c.txt", b"hi"), ("d.md", TEXT.encode())])
+    assert [x.title for x in ok] == ["a.txt", "d.md"] and len(errs) == 2
