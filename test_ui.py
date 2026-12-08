@@ -15,15 +15,22 @@ def boot():
 
 
 def add_text(at):
-    at.text_input(key="paste_title").set_value("History").run()
-    at.text_area(key="paste_text").set_value(TEXT).run()
-    at.button(key="add_text").click().run()
+    at.text_input(key="paste_title").set_value("History")
+    at.text_area(key="paste_text").set_value(TEXT)
+    btn(at, "add_text").click().run()
     assert not at.exception
     return at
 
 
 def btn(at, key):
     return [b for b in at.button if b.key == key][0]
+
+
+def test_chat_without_sources_warns_not_crashes():
+    at = boot()
+    at.chat_input[0].set_value("hello").run()
+    assert not at.exception
+    assert any("Add a source" in w.value for w in at.warning)
 
 
 def test_boot_empty():
