@@ -205,3 +205,14 @@ def from_youtube(url: str) -> Source:
     except Exception:
         pass
     return Source(_uid(), title[:90], "youtube", _need_text(text, "the transcript"), origin=url)
+
+
+def ingest_many(files):
+    """files: [(name, bytes)] -> (list_of_sources, list_of_error_strings). Never raises."""
+    ok, errs = [], []
+    for name, data in files:
+        try:
+            ok.append(from_upload(name, data))
+        except Exception as e:
+            errs.append(f"{name}: {e}")
+    return ok, errs
